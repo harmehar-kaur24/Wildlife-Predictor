@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wildlife Survival Predictor</title>
+
+    <!--
+        Leaflet.js — open source mapping library
+        Used to display rescue centre locations on an interactive map
+        Loaded from a CDN (Content Delivery Network) so we don't need
+        to host the library ourselves
+    -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        /* ── Reset & base ───────────────────────────────────────────────── */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: #f0f4f0;
+            color: #2c3e2d;
+            min-height: 100vh;
+        }
+
+        /* ── Header ─────────────────────────────────────────────────────── */
+        header {
+            background: linear-gradient(135deg, #1b4332, #2d6a4f);
+            color: white;
+            padding: 20px 32px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+        }
+        header .icon { font-size: 2.2rem; }
+        header h1   { font-size: 1.5rem; font-weight: 700; }
+        header p    { font-size: 0.88rem; opacity: 0.8; margin-top: 3px; }
+
+        /* ── Layout ─────────────────────────────────────────────────────── */
+        .container {
+            max-width: 1100px;
+            margin: 32px auto;
+            padding: 0 20px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+
+        /* ── Cards ──────────────────────────────────────────────────────── */
+        .card {
+            background: white;
+            border-radius: 14px;
+            padding: 24px;
+            box-shadow: 0 2px 16px rgba(0,0,0,0.07);
+        }
+        .card h2 {
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #1b4332;
+            margin-bottom: 18px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #d8f3dc;
+        }
+        .map-card { grid-column: 1 / -1; }
+
+        /* ── Form ───────────────────────────────────────────────────────── */
+        .form-group { margin-bottom: 16px; }
+        .form-group label {
+            display: block;
+            font-size: 0.83rem;
+            font-weight: 600;
+            color: #555;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .form-group select,
+        .form-group input[type="number"] {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1.5px solid #d5d5d5;
+            border-radius: 8px;
+            font-size: 0.92rem;
+            transition: border-color 0.2s;
+            background: #fafafa;
+        }
+        .form-group select:focus,
+        .form-group input:focus {
+            outline: none;
+            border-color: #2d6a4f;
+            background: white;
+        }
+
+        /* ── Submit button ──────────────────────────────────────────────── */
+        .btn {
+            width: 100%;
+            padding: 13px;
+            background: linear-gradient(135deg, #1b4332, #2d6a4f);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 0.1s, box-shadow 0.2s;
+            margin-top: 6px;
+        }
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 16px rgba(27, 67, 50, 0.35);
+        }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+        /* ── Result panel ───────────────────────────────────────────────── */
+        #result-panel { display: none; }
+
+        .prob-display {
+            text-align: center;
+            padding: 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+        .prob-display.high    { background: #d8f3dc; border: 2px solid #2d6a4f; }
+        .prob-display.medium  { background: #fff3cd; border: 2px solid #ffc107; }
+        .prob-display.low     { background: #fde8e8; border: 2px solid #e74c3c; }
+
+        .prob-number {
+            font-size: 3rem;
+            font-weight: 800;
+            line-height: 1;
+        }
+        .prob-display.high   .prob-number { color: #1b4332; }
+        .prob-display.medium .prob-number { color: #856404; }
+        .prob-display.low    .prob-number { color: #7f1d1d; }
+
+        .prob-label {
+            font-size: 1rem;
+            font-weight: 600;
+            margin-top: 6px;
+            opacity: 0.85;
+        }
+        .prob-confidence {
+            font-size: 0.8rem;
+            opacity: 0.65;
+            margin-top: 4px;
+        }
+
+        /* Survival bar */
+        .bar-container {
+            background: #f0f0f0;
+            border-radius: 8px;
+            height: 14px;
+            margin-bottom: 18px;
+            overflow: hidden;
+        }
+        .bar-fill {
+            height: 100%;
+            border-radius: 8px;
+            transition: width 0.8s ease;
+        }
+
+        /* First aid */
+        .first-aid h3 {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #1b4332;
+            margin-bottom: 10px;
+        }
+        .first-aid ul { list-style: none; }
+        .first-aid li {
+            padding: 7px 0 7px 22px;
+            border-bottom: 1px solid #f5f5f5;
+            font-size: 0.86rem;
+            line-height: 1.5;
+            position: relative;
+        }
+        .first-aid li::before {
+            content: "→";
+            position: absolute;
+            left: 2px;
+            color: #2d6a4f;
+            font-weight: 700;
+        }
+
+        /* Context note */
+        .context-note {
+            background: #f0f9f4;
+            border-left: 3px solid #2d6a4f;
+            padding: 10px 14px;
+            border-radius: 0 8px 8px 0;
+            font-size: 0.82rem;
+            color: #444;
+            margin-top: 16px;
+            line-height: 1.5;
+        }
+
+        /* Map */
+        #map {
+            height: 380px;
+            border-radius: 10px;
+            z-index: 0;
+        }
+
+        /* Spinner */
+        .spinner {
+            display: inline-block;
+            width: 16px; height: 16px;
+            border: 2.5px solid rgba(255,255,255,0.35);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+            vertical-align: middle;
+            margin-right: 6px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <div>
+        <h1>Wildlife Survival Predictor</h1>
+        <p>ML-powered survival probability for rescued wildlife · Powered by Austin Animal Center data</p>
+    </div>
+</header>
+
+<div class="container">
+
+    <!-- ── Input form ────────────────────────────────────────────────────── -->
+    <div class="card">
+        <h2>About the Animal</h2>
+
+        <div class="form-group">
+            <label>Species Group</label>
+            <select id="species_group">
+                <option value="Pigeon/Dove">Pigeon / Dove</option>
+                <option value="Raptor">Raptor (Hawk / Owl)</option>
+                <option value="Waterfowl">Waterfowl (Duck / Goose)</option>
+                <option value="Other Bird">Other Bird</option>
+                <option value="Other Wildlife">Other Wildlife (Fox, Hedgehog etc.)</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label>Estimated Age (days)</label>
+            <input type="number" id="age_days" value="90" min="1" max="3650"
+                   placeholder="e.g. 30 for a juvenile, 365 for 1 year old">
+        </div>
+
+        <div class="form-group">
+            <label>Sex (if known)</label>
+            <select id="sex">
+                <option value="Unknown">Unknown</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label>Month Found</label>
+            <select id="month">
+                <option value="1">January</option>
+                <option value="2">February</option>
+                <option value="3">March</option>
+                <option value="4">April</option>
+                <option value="5">May</option>
+                <option value="6">June</option>
+                <option value="7">July</option>
+                <option value="8">August</option>
+                <option value="9">September</option>
+                <option value="10">October</option>
+                <option value="11">November</option>
+                <option value="12">December</option>
+            </select>
+        </div>
+
+        <button class="btn" onclick="getPrediction()">
+            Predict Survival Probability
+        </button>
+    </div>
+
+    <!-- ── Result panel ──────────────────────────────────────────────────── -->
+    <div class="card" id="result-panel">
+        <h2>Prediction Result</h2>
+
+        <!-- Big probability number -->
+        <div class="prob-display" id="prob-display">
+            <div class="prob-number" id="prob-number">—</div>
+            <div class="prob-label"  id="prob-label">—</div>
+            <div class="prob-confidence" id="prob-confidence">—</div>
+        </div>
+
+        <!-- Survival bar -->
+        <div class="bar-container">
+            <div class="bar-fill" id="bar-fill" style="width:0%"></div>
+        </div>
+
+        <!-- First aid -->
+        <div class="first-aid" id="first-aid"></div>
+
+        <!-- Context note -->
+        <div class="context-note">
+            This prediction is based on patterns in Austin Animal Center
+            data. It estimates the probability based on species, age, sex,
+            and season — not the animal's current medical condition. Always
+            contact a wildlife rescue centre for professional advice.
+        </div>
+    </div>
+
+    <!-- ── Map ───────────────────────────────────────────────────────────── -->
+    <div class="card map-card">
+        <h2>Nearest Wildlife Rescue Centres</h2>
+        <div id="map"></div>
+    </div>
+
+</div>
+
+<script>
+    // ── Set month dropdown to current month ───────────────────────────────────
+    document.getElementById("month").value = new Date().getMonth() + 1;
+
+    // ── Initialise Leaflet map ────────────────────────────────────────────────
+    // Leaflet is an open-source JavaScript mapping library.
+    // setView([lat, lon], zoomLevel) — we centre on the Chilterns area.
+    const map = L.map("map").setView([51.7, -0.5], 8);
+
+    // OpenStreetMap tile layer — free, no API key needed
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "© OpenStreetMap contributors"
+    }).addTo(map);
+
+    // Fetch rescue centres from our Flask /centres endpoint
+    // and add a marker for each one
+    fetch("/centres")
+        .then(r => r.json())
+        .then(centres => {
+            centres.forEach(c => {
+                const marker = L.marker([c.lat, c.lon]).addTo(map);
+                marker.bindPopup(`
+                    <strong>${c.name}</strong><br>
+                    📞 <a href="tel:${c.phone}">${c.phone}</a><br>
+                    📍 ${c.address}<br>
+                    <em>${c.specialisms.join(", ")}</em>
+                `);
+            });
+        });
+
+    // ── Main prediction function ──────────────────────────────────────────────
+    // Called when the user clicks "Predict Survival Probability"
+    async function getPrediction() {
+        const btn = document.querySelector(".btn");
+        btn.innerHTML = '<span class="spinner"></span>Predicting...';
+        btn.disabled = true;
+
+        // Read form values
+        const payload = {
+            species_group: document.getElementById("species_group").value,
+            age_days:      parseFloat(document.getElementById("age_days").value),
+            sex:           document.getElementById("sex").value,
+            month:         parseInt(document.getElementById("month").value),
+        };
+
+        try {
+            // POST to Flask /predict endpoint
+            // fetch() sends an HTTP request and returns a Promise
+            // await pauses until the response comes back
+            const response = await fetch("/predict", {
+                method:  "POST",
+                headers: { "Content-Type": "application/json" },
+                body:    JSON.stringify(payload)
+            });
+
+            const result = await response.json();
+
+            if (result.error) {
+                alert("Error: " + result.error);
+                return;
+            }
+
+            displayResult(result);
+
+        } catch (err) {
+            alert("Could not connect to server: " + err.message);
+        } finally {
+            // Always re-enable the button, even if there was an error
+            btn.innerHTML = "Predict Survival Probability";
+            btn.disabled  = false;
+        }
+    }
+
+    // ── Display the prediction result ─────────────────────────────────────────
+    function displayResult(result) {
+        const panel = document.getElementById("result-panel");
+        panel.style.display = "block";
+
+        const pct = result.survival_percent;
+
+        // Colour band based on probability
+        // >= 60% = green (likely to survive)
+        // 40-60% = amber (uncertain)
+        // < 40%  = red (at risk)
+        const band = pct >= 60 ? "high" : pct >= 40 ? "medium" : "low";
+        const barColor = pct >= 60 ? "#2d6a4f" : pct >= 40 ? "#ffc107" : "#e74c3c";
+
+        // Update probability display
+        const display = document.getElementById("prob-display");
+        display.className = `prob-display ${band}`;
+        document.getElementById("prob-number").textContent      = pct.toFixed(1) + "%";
+        document.getElementById("prob-label").textContent       = result.prediction;
+        document.getElementById("prob-confidence").textContent  =
+            `Model confidence: ${result.confidence}`;
+
+        // Animate the survival bar
+        const bar = document.getElementById("bar-fill");
+        bar.style.width      = pct + "%";
+        bar.style.background = barColor;
+
+        // First aid advice
+        document.getElementById("first-aid").innerHTML = `
+            <h3>First Aid — ${result.species_group}</h3>
+            <ul>
+                ${result.first_aid.map(tip => `<li>${tip}</li>`).join("")}
+            </ul>
+        `;
+
+        // Smooth scroll to result
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+</script>
+
+</body>
+</html>
